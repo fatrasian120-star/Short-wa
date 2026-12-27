@@ -1,0 +1,53 @@
+name: render-short
+on: workflow_dispatch
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip
+        run: unzip -oq "$(ls *.zip | head -n1)" -d work
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Pasang alat
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxrender1 libxi6 libxkbcommon0 libsm6 libgl1 libegl1 libxxf86vm1 libxfixes3
+          pip install bpy==4.2.0 "numpy<2"
+      - name: Render
+        working-directory: work
+        env:
+          WIDTH: "540"
+          SAMPLES: "12"
+        run: python render.py ${{ matrix.part }} 20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.part }}
+          path: work/out/f?????.png
+          retention-days: 3
+
+  gabung:
+    needs: render
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip
+        run: unzip -oq "$(ls *.zip | head -n1)" -d work
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: work/out
+          merge-multiple: true
+      - name: Pasang ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Gabungkan video dan suara
+        working-directory: work
+        run: |
+          ffmpeg -framerate 24 -i out/f%05d.png -i narasi.wav -vf "scale=1080:1920:flags=lanczos,unsharp=5:5:0.5" -af apad -shortest -c:v libx264 -crf 18
